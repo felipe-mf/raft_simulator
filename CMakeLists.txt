@@ -28,6 +28,8 @@ qt_add_executable(raft_simulator
     src/gui/mainwindow.h
     src/gui/mainwindow.cpp
     src/gui/mainwindow.ui
+    src/gui/clusterview.h
+    src/gui/clusterview.cpp
 )
 target_include_directories(raft_simulator PRIVATE src)
 target_link_libraries(raft_simulator PRIVATE raftcore Qt6::Widgets)
