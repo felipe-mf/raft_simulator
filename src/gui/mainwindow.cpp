@@ -24,6 +24,12 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+
+constexpr double simulatedMsPerRealMs = 0.04;
+
+}
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -106,8 +112,8 @@ void MainWindow::buildToolBar()
     bar->addWidget(new QLabel(QStringLiteral(" Velocidade "), this));
 
     m_speedSlider = new QSlider(Qt::Horizontal, this);
-    m_speedSlider->setRange(1, 100);
-    m_speedSlider->setValue(10);
+    m_speedSlider->setRange(10, 500);
+    m_speedSlider->setValue(100);
     m_speedSlider->setFixedWidth(180);
     bar->addWidget(m_speedSlider);
 
@@ -207,7 +213,7 @@ void MainWindow::togglePlay(bool playing)
 
 void MainWindow::onFrame()
 {
-    m_pendingMs += m_frameClock.restart() * speed();
+    m_pendingMs += m_frameClock.restart() * speed() * simulatedMsPerRealMs;
     const double whole = std::floor(m_pendingMs);
     m_pendingMs -= whole;
     if (whole > 0)
