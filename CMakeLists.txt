@@ -15,6 +15,10 @@ qt_add_library(raftcore STATIC
     src/core/raftnode.h
     src/core/raftnode.cpp
     src/core/simtime.h
+    src/core/network.h
+    src/core/network.cpp
+    src/core/simulation.h
+    src/core/simulation.cpp
 )
 target_include_directories(raftcore PUBLIC src)
 target_link_libraries(raftcore PUBLIC Qt6::Core)
