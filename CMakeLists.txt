@@ -19,6 +19,8 @@ qt_add_library(raftcore STATIC
     src/core/network.cpp
     src/core/simulation.h
     src/core/simulation.cpp
+    src/persistence/nodestorage.h
+    src/persistence/nodestorage.cpp
 )
 target_include_directories(raftcore PUBLIC src)
 target_link_libraries(raftcore PUBLIC Qt6::Core)

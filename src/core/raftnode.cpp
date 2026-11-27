@@ -55,12 +55,31 @@ std::vector<RaftMessage> RaftNode::takeOutbox()
     return std::exchange(m_outbox, {});
 }
 
+PersistentState RaftNode::persistentState() const
+{
+    return PersistentState{m_currentTerm, m_votedFor, m_log};
+}
+
+void RaftNode::restore(const PersistentState &state)
+{
+    m_currentTerm = state.currentTerm;
+    m_votedFor = state.votedFor;
+    m_log = state.log;
+    m_persistentDirty = false;
+}
+
+bool RaftNode::takePersistentDirty()
+{
+    return std::exchange(m_persistentDirty, false);
+}
+
 void RaftNode::becomeFollower(int term, SimTime now)
 {
     if (term > m_currentTerm) {
         m_currentTerm = term;
         m_votedFor.reset();
         m_leaderId.reset();
+        m_persistentDirty = true;
     }
     if (m_role == Role::Leader)
         resetElectionTimer(now);
@@ -73,6 +92,7 @@ void RaftNode::becomeCandidate(SimTime now)
     m_role = Role::Candidate;
     ++m_currentTerm;
     m_votedFor = m_id;
+    m_persistentDirty = true;
     m_leaderId.reset();
     m_votesReceived = {m_id};
     resetElectionTimer(now);
@@ -104,6 +124,7 @@ void RaftNode::handleRequestVote(const RaftMessage &msg, SimTime now)
     if (msg.term == m_currentTerm && (!m_votedFor || *m_votedFor == msg.from)
         && isLogUpToDate(msg.lastLogIndex, msg.lastLogTerm)) {
         m_votedFor = msg.from;
+        m_persistentDirty = true;
         granted = true;
         resetElectionTimer(now);
     }

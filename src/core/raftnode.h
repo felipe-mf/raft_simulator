@@ -20,6 +20,12 @@ struct RaftConfig {
     int heartbeatInterval = 50;
 };
 
+struct PersistentState {
+    int currentTerm = 0;
+    std::optional<int> votedFor;
+    std::vector<LogEntry> log;
+};
+
 class RaftNode
 {
 public:
@@ -29,6 +35,10 @@ public:
     void tick(SimTime now);
     void receive(const RaftMessage &msg, SimTime now);
     std::vector<RaftMessage> takeOutbox();
+
+    PersistentState persistentState() const;
+    void restore(const PersistentState &state);
+    bool takePersistentDirty();
 
     int id() const { return m_id; }
     Role role() const { return m_role; }
@@ -66,6 +76,7 @@ private:
     int m_currentTerm = 0;
     std::optional<int> m_votedFor;
     std::vector<LogEntry> m_log;
+    bool m_persistentDirty = false;
 
     Role m_role = Role::Follower;
     std::optional<int> m_leaderId;

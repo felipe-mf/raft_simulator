@@ -2,8 +2,11 @@
 
 #include "core/simulation.h"
 
+#include <QActionGroup>
+#include <QContextMenuEvent>
+#include <QLineF>
+#include <QMenu>
 #include <QPainter>
-#include <QPainterPath>
 
 #include <algorithm>
 #include <cmath>
@@ -49,6 +52,49 @@ ClusterView::ClusterView(Simulation *simulation, QWidget *parent)
 QSize ClusterView::minimumSizeHint() const
 {
     return {420, 420};
+}
+
+int ClusterView::nodeAt(const QPointF &position) const
+{
+    for (int id = 0; id < m_simulation->nodeCount(); ++id) {
+        if (QLineF(position, nodeCenter(id)).length() <= nodeRadius() + 6.0)
+            return id;
+    }
+    return -1;
+}
+
+void ClusterView::contextMenuEvent(QContextMenuEvent *event)
+{
+    const int id = nodeAt(event->pos());
+    QMenu menu(this);
+
+    if (id < 0) {
+        menu.addAction(QStringLiteral("Curar todas as partições"), this,
+                       [this] { m_simulation->healPartitions(); });
+        menu.exec(event->globalPos());
+        return;
+    }
+
+    menu.addSection(QStringLiteral("N%1").arg(id));
+    if (m_simulation->isUp(id))
+        menu.addAction(QStringLiteral("Derrubar nó"), this, [this, id] { m_simulation->crashNode(id); });
+    else
+        menu.addAction(QStringLiteral("Reiniciar nó"), this, [this, id] { m_simulation->restartNode(id); });
+
+    QMenu *networkMenu = menu.addMenu(QStringLiteral("Rede"));
+    auto *groupActions = new QActionGroup(networkMenu);
+    const QString names[] = {QStringLiteral("Rede principal"), QStringLiteral("Partição A"),
+                             QStringLiteral("Partição B"), QStringLiteral("Partição C")};
+    for (int group = 0; group < 4; ++group) {
+        QAction *action = networkMenu->addAction(names[group], this, [this, id, group] {
+            m_simulation->setNodeGroup(id, group);
+        });
+        action->setCheckable(true);
+        action->setChecked(m_simulation->network().group(id) == group);
+        groupActions->addAction(action);
+    }
+
+    menu.exec(event->globalPos());
 }
 
 QPointF ClusterView::nodeCenter(int id) const

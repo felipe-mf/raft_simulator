@@ -4,6 +4,7 @@
 #include "gui/clusterview.h"
 
 #include <QAction>
+#include <QDesktopServices>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -13,8 +14,11 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStandardPaths>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -59,6 +63,11 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_frameTimer, &QTimer::timeout, this, &MainWindow::onFrame);
     m_frameTimer.setInterval(16);
 
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                            + QStringLiteral("/nodes");
+    m_simulation->setStorageDirectory(dataDir);
+    statusBar()->addWidget(new QLabel(QStringLiteral("Estado persistente dos nós: %1").arg(dataDir), this));
+
     applyConfigAndReset();
 }
 
@@ -83,6 +92,15 @@ void MainWindow::buildToolBar()
 
     QAction *reset = bar->addAction(QStringLiteral("Reiniciar"));
     connect(reset, &QAction::triggered, this, &MainWindow::applyConfigAndReset);
+
+    bar->addSeparator();
+    QAction *heal = bar->addAction(QStringLiteral("Curar partições"));
+    connect(heal, &QAction::triggered, m_simulation, &Simulation::healPartitions);
+
+    QAction *openData = bar->addAction(QStringLiteral("Abrir pasta de dados"));
+    connect(openData, &QAction::triggered, this, [this] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_simulation->storageDirectory()));
+    });
 
     bar->addSeparator();
     bar->addWidget(new QLabel(QStringLiteral(" Velocidade "), this));
@@ -140,9 +158,15 @@ QWidget *MainWindow::buildConfigPanel()
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyConfigAndReset);
     form->addRow(apply);
 
+    auto *hint = new QLabel(QStringLiteral("Clique com o botão direito em um nó para derrubá-lo, "
+                                           "reiniciá-lo ou movê-lo para uma partição de rede."),
+                            this);
+    hint->setWordWrap(true);
+
     auto *panel = new QWidget(this);
     auto *layout = new QVBoxLayout(panel);
     layout->addWidget(configBox);
+    layout->addWidget(hint);
     layout->addStretch();
     panel->setMinimumWidth(280);
     return panel;

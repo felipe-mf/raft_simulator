@@ -20,8 +20,10 @@ public:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
+    int nodeAt(const QPointF &position) const;
     QPointF nodeCenter(int id) const;
     double nodeRadius() const;
 

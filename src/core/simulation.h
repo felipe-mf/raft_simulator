@@ -4,6 +4,7 @@
 #include "core/network.h"
 #include "core/raftnode.h"
 #include "core/simtime.h"
+#include "persistence/nodestorage.h"
 
 #include <QObject>
 #include <QString>
@@ -29,8 +30,16 @@ class Simulation : public QObject
 public:
     explicit Simulation(QObject *parent = nullptr);
 
+    void setStorageDirectory(const QString &directory);
+    QString storageDirectory() const { return m_storage.directory(); }
+
     void reset(const SimulationConfig &config);
     void advance(SimTime duration);
+
+    void crashNode(int id);
+    void restartNode(int id);
+    void setNodeGroup(int id, int group);
+    void healPartitions();
 
     SimTime now() const { return m_now; }
     const SimulationConfig &config() const { return m_config; }
@@ -51,8 +60,10 @@ private:
         std::size_t logSize = 0;
     };
 
+    std::unique_ptr<RaftNode> createNode(int id) const;
     void stepOnce();
     void afterActivity(int id);
+    void persistIfDirty(int id);
     void detectChanges(int id);
     NodeSnapshot snapshotOf(int id) const;
     std::vector<int> peersOf(int id) const;
@@ -62,8 +73,10 @@ private:
     SimTime m_now = 0;
     std::vector<std::unique_ptr<RaftNode>> m_nodes;
     std::vector<bool> m_up;
+    std::vector<int> m_restarts;
     std::vector<NodeSnapshot> m_snapshots;
     std::unique_ptr<Network> m_network;
+    NodeStorage m_storage;
     bool m_logsDirty = false;
 };
 
