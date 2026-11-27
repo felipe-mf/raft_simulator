@@ -10,10 +10,12 @@
 class QAction;
 class QDoubleSpinBox;
 class QLabel;
+class QLineEdit;
 class QPlainTextEdit;
 class QSlider;
 class QSpinBox;
 class ClusterView;
+class LogView;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -36,16 +38,21 @@ private slots:
     void applyConfigAndReset();
     void updateSpeedLabel();
     void appendEvent(qint64 time, const QString &text);
+    void submitToLeader();
+    void submitToNode(int id);
 
 private:
     void buildToolBar();
     QWidget *buildConfigPanel();
+    QWidget *buildClientPanel();
+    QString takeCommand();
     SimulationConfig configFromPanel() const;
     double speed() const;
 
     Ui::MainWindow *ui;
     Simulation *m_simulation;
     ClusterView *m_clusterView = nullptr;
+    LogView *m_logView = nullptr;
 
     QTimer m_frameTimer;
     QElapsedTimer m_frameClock;
@@ -65,6 +72,8 @@ private:
     QSpinBox *m_seed = nullptr;
 
     QPlainTextEdit *m_events = nullptr;
+    QLineEdit *m_commandEdit = nullptr;
+    int m_commandCounter = 0;
 };
 
 #endif // MAINWINDOW_H

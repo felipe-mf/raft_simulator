@@ -18,6 +18,9 @@ public:
 
     QSize minimumSizeHint() const override;
 
+signals:
+    void commandRequested(int id);
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;

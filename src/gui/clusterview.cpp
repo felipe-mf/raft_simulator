@@ -76,9 +76,10 @@ void ClusterView::contextMenuEvent(QContextMenuEvent *event)
     }
 
     menu.addSection(QStringLiteral("N%1").arg(id));
-    if (m_simulation->isUp(id))
+    if (m_simulation->isUp(id)) {
+        menu.addAction(QStringLiteral("Enviar comando a N%1").arg(id), this, [this, id] { emit commandRequested(id); });
         menu.addAction(QStringLiteral("Derrubar nó"), this, [this, id] { m_simulation->crashNode(id); });
-    else
+    } else
         menu.addAction(QStringLiteral("Reiniciar nó"), this, [this, id] { m_simulation->restartNode(id); });
 
     QMenu *networkMenu = menu.addMenu(QStringLiteral("Rede"));
@@ -104,7 +105,7 @@ QPointF ClusterView::nodeCenter(int id) const
     if (count == 1)
         return center;
 
-    const double radius = std::min(width(), height()) / 2.0 - nodeRadius() - 40.0;
+    const double radius = std::min(width(), height()) / 2.0 - nodeRadius() - 52.0;
     const double angle = -std::numbers::pi / 2.0 + 2.0 * std::numbers::pi * id / count;
     return center + QPointF(std::cos(angle), std::sin(angle)) * radius;
 }
@@ -244,6 +245,10 @@ void ClusterView::drawNode(QPainter &painter, int id) const
         detail += QStringLiteral(" · voto N%1").arg(*node.votedFor());
     const QRectF below(center.x() - 90, center.y() + radius + 16, 180, 20);
     painter.drawText(below, Qt::AlignHCenter | Qt::AlignTop, up ? detail : QStringLiteral("parado"));
+
+    const QString logLine = up ? QStringLiteral("log %1 · commit %2").arg(node.log().size()).arg(node.commitIndex())
+                               : QStringLiteral("log %1 no disco").arg(node.log().size());
+    painter.drawText(below.translated(0, 16), Qt::AlignHCenter | Qt::AlignTop, logLine);
 }
 
 void ClusterView::drawHud(QPainter &painter) const

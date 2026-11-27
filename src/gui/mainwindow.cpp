@@ -2,6 +2,7 @@
 #include "./ui_mainwindow.h"
 
 #include "gui/clusterview.h"
+#include "gui/logview.h"
 
 #include <QAction>
 #include <QDesktopServices>
@@ -9,6 +10,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSlider>
@@ -46,8 +48,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_events->setMaximumBlockCount(5000);
     m_events->setFont(QFont(QStringLiteral("monospace")));
 
+    m_logView = new LogView(m_simulation, this);
+
     auto *tabs = new QTabWidget(this);
     tabs->addTab(m_events, QStringLiteral("Eventos"));
+    tabs->addTab(m_logView, QStringLiteral("Logs"));
 
     auto *left = new QSplitter(Qt::Vertical, this);
     left->addWidget(m_clusterView);
@@ -66,6 +71,7 @@ MainWindow::MainWindow(QWidget *parent)
     buildToolBar();
 
     connect(m_simulation, &Simulation::eventLogged, this, &MainWindow::appendEvent);
+    connect(m_clusterView, &ClusterView::commandRequested, this, &MainWindow::submitToNode);
     connect(&m_frameTimer, &QTimer::timeout, this, &MainWindow::onFrame);
     m_frameTimer.setInterval(16);
 
@@ -164,18 +170,55 @@ QWidget *MainWindow::buildConfigPanel()
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyConfigAndReset);
     form->addRow(apply);
 
-    auto *hint = new QLabel(QStringLiteral("Clique com o botão direito em um nó para derrubá-lo, "
-                                           "reiniciá-lo ou movê-lo para uma partição de rede."),
+    auto *hint = new QLabel(QStringLiteral("Clique com o botão direito em um nó para enviar um comando "
+                                           "diretamente a ele, derrubá-lo, reiniciá-lo ou movê-lo para "
+                                           "uma partição de rede."),
                             this);
     hint->setWordWrap(true);
 
     auto *panel = new QWidget(this);
     auto *layout = new QVBoxLayout(panel);
+    layout->addWidget(buildClientPanel());
     layout->addWidget(configBox);
     layout->addWidget(hint);
     layout->addStretch();
     panel->setMinimumWidth(280);
     return panel;
+}
+
+QWidget *MainWindow::buildClientPanel()
+{
+    m_commandEdit = new QLineEdit(this);
+    m_commandEdit->setPlaceholderText(QStringLiteral("ex.: x=5 (vazio gera automático)"));
+    connect(m_commandEdit, &QLineEdit::returnPressed, this, &MainWindow::submitToLeader);
+
+    auto *send = new QPushButton(QStringLiteral("Enviar ao líder"), this);
+    connect(send, &QPushButton::clicked, this, &MainWindow::submitToLeader);
+
+    auto *box = new QGroupBox(QStringLiteral("Cliente"), this);
+    auto *layout = new QVBoxLayout(box);
+    layout->addWidget(m_commandEdit);
+    layout->addWidget(send);
+    return box;
+}
+
+QString MainWindow::takeCommand()
+{
+    QString command = m_commandEdit->text().trimmed();
+    if (command.isEmpty())
+        command = QStringLiteral("x=%1").arg(++m_commandCounter);
+    m_commandEdit->clear();
+    return command;
+}
+
+void MainWindow::submitToLeader()
+{
+    m_simulation->submitCommand(takeCommand());
+}
+
+void MainWindow::submitToNode(int id)
+{
+    m_simulation->submitCommandTo(id, takeCommand());
 }
 
 SimulationConfig MainWindow::configFromPanel() const
@@ -196,6 +239,7 @@ void MainWindow::applyConfigAndReset()
 {
     m_events->clear();
     m_pendingMs = 0.0;
+    m_commandCounter = 0;
     m_simulation->reset(configFromPanel());
 }
 
