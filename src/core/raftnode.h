@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <random>
 #include <set>
@@ -35,10 +36,12 @@ public:
     void tick(SimTime now);
     void receive(const RaftMessage &msg, SimTime now);
     std::vector<RaftMessage> takeOutbox();
+    bool clientRequest(const QString &command, SimTime now);
 
     PersistentState persistentState() const;
     void restore(const PersistentState &state);
     bool takePersistentDirty();
+    int takeDiscardedEntries();
 
     int id() const { return m_id; }
     Role role() const { return m_role; }
@@ -47,6 +50,7 @@ public:
     std::optional<int> leaderId() const { return m_leaderId; }
     SimTime electionDeadline() const { return m_electionDeadline; }
     const std::vector<LogEntry> &log() const { return m_log; }
+    int commitIndex() const { return m_commitIndex; }
     int clusterSize() const { return static_cast<int>(m_peers.size()) + 1; }
 
 private:
@@ -59,7 +63,9 @@ private:
     void handleAppendEntries(const RaftMessage &msg, SimTime now);
     void handleAppendEntriesReply(const RaftMessage &msg, SimTime now);
 
-    void sendHeartbeats(SimTime now);
+    void broadcastAppendEntries(SimTime now);
+    void sendAppendEntries(int peer);
+    void advanceCommitIndex();
     void resetElectionTimer(SimTime now);
     void send(RaftMessage msg);
 
@@ -78,11 +84,15 @@ private:
     std::vector<LogEntry> m_log;
     bool m_persistentDirty = false;
 
+    int m_commitIndex = 0;
+    int m_discardedEntries = 0;
     Role m_role = Role::Follower;
     std::optional<int> m_leaderId;
     std::set<int> m_votesReceived;
     SimTime m_electionDeadline = 0;
     SimTime m_nextHeartbeat = 0;
+    std::map<int, int> m_nextIndex;
+    std::map<int, int> m_matchIndex;
     std::mt19937 m_rng;
     std::vector<RaftMessage> m_outbox;
 };

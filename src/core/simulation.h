@@ -41,6 +41,10 @@ public:
     void setNodeGroup(int id, int group);
     void healPartitions();
 
+    int currentLeader() const;
+    bool submitCommand(const QString &command);
+    bool submitCommandTo(int id, const QString &command);
+
     SimTime now() const { return m_now; }
     const SimulationConfig &config() const { return m_config; }
     int nodeCount() const { return static_cast<int>(m_nodes.size()); }
@@ -58,6 +62,7 @@ private:
         Role role = Role::Follower;
         int term = 0;
         std::size_t logSize = 0;
+        int commitIndex = 0;
     };
 
     std::unique_ptr<RaftNode> createNode(int id) const;
@@ -68,6 +73,7 @@ private:
     NodeSnapshot snapshotOf(int id) const;
     std::vector<int> peersOf(int id) const;
     void logEvent(const QString &text);
+    void publishChanges();
 
     SimulationConfig m_config;
     SimTime m_now = 0;
