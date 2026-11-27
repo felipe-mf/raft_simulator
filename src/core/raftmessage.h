@@ -23,7 +23,7 @@ struct RaftMessage {
 
     int prevLogIndex = 0;
     int prevLogTerm  = 0;
-    std::vector<LogEntry> entries;
+    std::vector<LogEntry> entries{};
     int leaderCommit = 0;
 
     bool success    = false;

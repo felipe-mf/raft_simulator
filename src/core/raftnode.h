@@ -5,6 +5,7 @@
 #include "core/raftmessage.h"
 #include "core/simtime.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
@@ -25,6 +26,9 @@ public:
     RaftNode(int id, std::vector<int> peers, RaftConfig config, std::uint32_t seed);
 
     void start(SimTime now);
+    void tick(SimTime now);
+    void receive(const RaftMessage &msg, SimTime now);
+    std::vector<RaftMessage> takeOutbox();
 
     int id() const { return m_id; }
     Role role() const { return m_role; }
@@ -33,10 +37,24 @@ public:
     std::optional<int> leaderId() const { return m_leaderId; }
     SimTime electionDeadline() const { return m_electionDeadline; }
     const std::vector<LogEntry> &log() const { return m_log; }
+    int clusterSize() const { return static_cast<int>(m_peers.size()) + 1; }
 
 private:
-    void resetElectionTimer(SimTime now);
+    void becomeFollower(int term, SimTime now);
+    void becomeCandidate(SimTime now);
+    void becomeLeader(SimTime now);
 
+    void handleRequestVote(const RaftMessage &msg, SimTime now);
+    void handleRequestVoteReply(const RaftMessage &msg, SimTime now);
+    void handleAppendEntries(const RaftMessage &msg, SimTime now);
+    void handleAppendEntriesReply(const RaftMessage &msg, SimTime now);
+
+    void sendHeartbeats(SimTime now);
+    void resetElectionTimer(SimTime now);
+    void send(RaftMessage msg);
+
+    bool hasMajority(std::size_t count) const;
+    bool isLogUpToDate(int otherLastIndex, int otherLastTerm) const;
     int lastLogIndex() const;
     int lastLogTerm() const;
     int termAt(int index) const;
