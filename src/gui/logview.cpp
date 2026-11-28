@@ -13,9 +13,8 @@ const QColor pendingColor(245, 158, 11, 80);
 
 }
 
-LogView::LogView(Simulation *simulation, QWidget *parent)
+LogView::LogView(QWidget *parent)
     : QTableWidget(parent)
-    , m_simulation(simulation)
 {
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setSelectionMode(QAbstractItemView::NoSelection);
@@ -23,8 +22,11 @@ LogView::LogView(Simulation *simulation, QWidget *parent)
     horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     verticalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+}
 
-    connect(m_simulation, &Simulation::logsChanged, this, &LogView::refresh);
+void LogView::setSimulation(Simulation *simulation)
+{
+    m_simulation = simulation;
     refresh();
 }
 

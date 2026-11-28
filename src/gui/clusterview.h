@@ -14,12 +14,11 @@ class ClusterView : public QWidget
     Q_OBJECT
 
 public:
-    explicit ClusterView(Simulation *simulation, QWidget *parent = nullptr);
+    explicit ClusterView(QWidget *parent = nullptr);
+
+    void setSimulation(Simulation *simulation);
 
     QSize minimumSizeHint() const override;
-
-signals:
-    void commandRequested(int id);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -39,7 +38,7 @@ private:
 
     static QColor messageColor(const InFlightMessage &item);
 
-    Simulation *m_simulation;
+    Simulation *m_simulation = nullptr;
 };
 
 #endif // CLUSTERVIEW_H

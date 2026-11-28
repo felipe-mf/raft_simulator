@@ -2,7 +2,6 @@
 
 #include "core/simulation.h"
 
-#include <QActionGroup>
 #include <QContextMenuEvent>
 #include <QLineF>
 #include <QMenu>
@@ -41,12 +40,16 @@ QColor groupColor(int group)
 
 }
 
-ClusterView::ClusterView(Simulation *simulation, QWidget *parent)
+ClusterView::ClusterView(QWidget *parent)
     : QWidget(parent)
-    , m_simulation(simulation)
 {
     setAutoFillBackground(true);
-    connect(m_simulation, &Simulation::stateChanged, this, qOverload<>(&QWidget::update));
+}
+
+void ClusterView::setSimulation(Simulation *simulation)
+{
+    m_simulation = simulation;
+    update();
 }
 
 QSize ClusterView::minimumSizeHint() const
@@ -65,37 +68,48 @@ int ClusterView::nodeAt(const QPointF &position) const
 
 void ClusterView::contextMenuEvent(QContextMenuEvent *event)
 {
+    if (!m_simulation)
+        return;
+
     const int id = nodeAt(event->pos());
     QMenu menu(this);
 
     if (id < 0) {
-        menu.addAction(QStringLiteral("Curar todas as partições"), this,
-                       [this] { m_simulation->healPartitions(); });
-        menu.exec(event->globalPos());
+        QAction *heal = menu.addAction(QStringLiteral("Curar todas as partições"));
+        if (menu.exec(event->globalPos()) == heal)
+            m_simulation->healPartitions();
         return;
     }
 
     menu.addSection(QStringLiteral("N%1").arg(id));
-    if (m_simulation->isUp(id)) {
-        menu.addAction(QStringLiteral("Enviar comando a N%1").arg(id), this, [this, id] { emit commandRequested(id); });
-        menu.addAction(QStringLiteral("Derrubar nó"), this, [this, id] { m_simulation->crashNode(id); });
-    } else
-        menu.addAction(QStringLiteral("Reiniciar nó"), this, [this, id] { m_simulation->restartNode(id); });
+    QAction *crash = nullptr;
+    QAction *restart = nullptr;
+    if (m_simulation->isUp(id))
+        crash = menu.addAction(QStringLiteral("Derrubar nó"));
+    else
+        restart = menu.addAction(QStringLiteral("Reiniciar nó"));
 
     QMenu *networkMenu = menu.addMenu(QStringLiteral("Rede"));
-    auto *groupActions = new QActionGroup(networkMenu);
     const QString names[] = {QStringLiteral("Rede principal"), QStringLiteral("Partição A"),
                              QStringLiteral("Partição B"), QStringLiteral("Partição C")};
+    QAction *groupActions[4];
     for (int group = 0; group < 4; ++group) {
-        QAction *action = networkMenu->addAction(names[group], this, [this, id, group] {
-            m_simulation->setNodeGroup(id, group);
-        });
-        action->setCheckable(true);
-        action->setChecked(m_simulation->network().group(id) == group);
-        groupActions->addAction(action);
+        groupActions[group] = networkMenu->addAction(names[group]);
+        groupActions[group]->setCheckable(true);
+        groupActions[group]->setChecked(m_simulation->network().group(id) == group);
     }
 
-    menu.exec(event->globalPos());
+    QAction *chosen = menu.exec(event->globalPos());
+    if (chosen == nullptr)
+        return;
+    if (chosen == crash)
+        m_simulation->crashNode(id);
+    else if (chosen == restart)
+        m_simulation->restartNode(id);
+    for (int group = 0; group < 4; ++group) {
+        if (chosen == groupActions[group])
+            m_simulation->setNodeGroup(id, group);
+    }
 }
 
 QPointF ClusterView::nodeCenter(int id) const
@@ -117,6 +131,9 @@ double ClusterView::nodeRadius() const
 
 void ClusterView::paintEvent(QPaintEvent *)
 {
+    if (!m_simulation)
+        return;
+
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
@@ -153,7 +170,7 @@ void ClusterView::drawMessages(QPainter &painter) const
 
 void ClusterView::drawMessage(QPainter &painter, const InFlightMessage &item) const
 {
-    const double duration = std::max<SimTime>(1, item.deliverAt - item.sentAt);
+    const double duration = std::max(1, item.deliverAt - item.sentAt);
     const double progress = std::clamp((m_simulation->now() - item.sentAt) / duration, 0.0, 1.0);
     const QPointF from = nodeCenter(item.message.from);
     const QPointF to = nodeCenter(item.message.to);
@@ -241,8 +258,8 @@ void ClusterView::drawNode(QPainter &painter, int id) const
     painter.setFont(font);
     painter.setPen(palette().color(QPalette::WindowText));
     QString detail = roleName(node.role());
-    if (node.votedFor())
-        detail += QStringLiteral(" · voto N%1").arg(*node.votedFor());
+    if (node.votedFor() >= 0)
+        detail += QStringLiteral(" · voto N%1").arg(node.votedFor());
     const QRectF below(center.x() - 90, center.y() + radius + 16, 180, 20);
     painter.drawText(below, Qt::AlignHCenter | Qt::AlignTop, up ? detail : QStringLiteral("parado"));
 
