@@ -14,7 +14,6 @@ qt_add_library(raftcore STATIC
     src/core/raftmessage.h
     src/core/raftnode.h
     src/core/raftnode.cpp
-    src/core/simtime.h
     src/core/network.h
     src/core/network.cpp
     src/core/simulation.h

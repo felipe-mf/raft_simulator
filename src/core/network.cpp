@@ -1,38 +1,34 @@
 #include "core/network.h"
 
-#include <algorithm>
-#include <iterator>
-#include <utility>
-
-Network::Network(int nodeCount, NetworkConfig config, std::uint32_t seed)
-    : m_config(config)
-    , m_groups(nodeCount, 0)
-    , m_rng(seed)
-{}
-
-void Network::send(const RaftMessage &message, SimTime now)
+void Network::reset(int nodeCount, NetworkConfig config, int seed)
 {
-    std::uniform_int_distribution<int> latency(m_config.latencyMin, m_config.latencyMax);
-    std::bernoulli_distribution drop(m_config.dropRate);
+    m_config = config;
+    m_groups.assign(nodeCount, 0);
+    m_inFlight.clear();
+    m_rng.seed(seed);
+}
 
+void Network::send(const RaftMessage &message, int now)
+{
     InFlightMessage item;
     item.message = message;
     item.sentAt = now;
-    item.deliverAt = now + latency(m_rng);
-    item.lost = drop(m_rng) || !canCommunicate(message.from, message.to);
-    m_inFlight.push_back(std::move(item));
+    item.deliverAt = now + m_config.latency;
+    item.lost = m_rng.generateDouble() < m_config.dropRate || !canCommunicate(message.from, message.to);
+    m_inFlight.push_back(item);
 }
 
-std::vector<InFlightMessage> Network::takeDue(SimTime now)
+std::vector<InFlightMessage> Network::takeDue(int now)
 {
-    auto firstPending = std::stable_partition(m_inFlight.begin(), m_inFlight.end(),
-                                              [now](const InFlightMessage &item) {
-                                                  return item.deliverAt <= now;
-                                              });
-
-    std::vector<InFlightMessage> due(std::make_move_iterator(m_inFlight.begin()),
-                                     std::make_move_iterator(firstPending));
-    m_inFlight.erase(m_inFlight.begin(), firstPending);
+    std::vector<InFlightMessage> due;
+    std::vector<InFlightMessage> pending;
+    for (const InFlightMessage &item : m_inFlight) {
+        if (item.deliverAt <= now)
+            due.push_back(item);
+        else
+            pending.push_back(item);
+    }
+    m_inFlight = pending;
     return due;
 }
 
@@ -43,7 +39,7 @@ void Network::setGroup(int node, int group)
 
 void Network::healAll()
 {
-    std::fill(m_groups.begin(), m_groups.end(), 0);
+    m_groups.assign(m_groups.size(), 0);
 }
 
 bool Network::canCommunicate(int a, int b) const

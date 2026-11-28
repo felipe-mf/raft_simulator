@@ -1,25 +1,23 @@
 #include "core/raftnode.h"
 
 #include <algorithm>
-#include <utility>
 
-RaftNode::RaftNode(int id, std::vector<int> peers, RaftConfig config, std::uint32_t seed)
+RaftNode::RaftNode(int id, const std::vector<int> &peers, RaftConfig config, int seed)
     : m_id(id)
-    , m_peers(std::move(peers))
+    , m_peers(peers)
     , m_config(config)
     , m_rng(seed)
 {}
 
-void RaftNode::start(SimTime now)
+void RaftNode::start(int now)
 {
     m_role = Role::Follower;
-    m_leaderId.reset();
-    m_votesReceived.clear();
+    m_votes = 0;
     m_outbox.clear();
     resetElectionTimer(now);
 }
 
-void RaftNode::tick(SimTime now)
+void RaftNode::tick(int now)
 {
     if (m_role == Role::Leader) {
         if (now >= m_nextHeartbeat)
@@ -30,7 +28,7 @@ void RaftNode::tick(SimTime now)
         becomeCandidate(now);
 }
 
-void RaftNode::receive(const RaftMessage &msg, SimTime now)
+void RaftNode::receive(const RaftMessage &msg, int now)
 {
     if (msg.term > m_currentTerm)
         becomeFollower(msg.term, now);
@@ -46,17 +44,19 @@ void RaftNode::receive(const RaftMessage &msg, SimTime now)
         handleAppendEntries(msg, now);
         break;
     case RaftMessage::Type::AppendEntriesReply:
-        handleAppendEntriesReply(msg, now);
+        handleAppendEntriesReply(msg);
         break;
     }
 }
 
 std::vector<RaftMessage> RaftNode::takeOutbox()
 {
-    return std::exchange(m_outbox, {});
+    const std::vector<RaftMessage> outbox = m_outbox;
+    m_outbox.clear();
+    return outbox;
 }
 
-bool RaftNode::clientRequest(const QString &command, SimTime now)
+bool RaftNode::clientRequest(const QString &command, int now)
 {
     if (m_role != Role::Leader)
         return false;
@@ -83,36 +83,38 @@ void RaftNode::restore(const PersistentState &state)
 
 bool RaftNode::takePersistentDirty()
 {
-    return std::exchange(m_persistentDirty, false);
+    const bool dirty = m_persistentDirty;
+    m_persistentDirty = false;
+    return dirty;
 }
 
 int RaftNode::takeDiscardedEntries()
 {
-    return std::exchange(m_discardedEntries, 0);
+    const int discarded = m_discardedEntries;
+    m_discardedEntries = 0;
+    return discarded;
 }
 
-void RaftNode::becomeFollower(int term, SimTime now)
+void RaftNode::becomeFollower(int term, int now)
 {
     if (term > m_currentTerm) {
         m_currentTerm = term;
-        m_votedFor.reset();
-        m_leaderId.reset();
+        m_votedFor = -1;
         m_persistentDirty = true;
     }
     if (m_role == Role::Leader)
         resetElectionTimer(now);
     m_role = Role::Follower;
-    m_votesReceived.clear();
+    m_votes = 0;
 }
 
-void RaftNode::becomeCandidate(SimTime now)
+void RaftNode::becomeCandidate(int now)
 {
     m_role = Role::Candidate;
     ++m_currentTerm;
     m_votedFor = m_id;
     m_persistentDirty = true;
-    m_leaderId.reset();
-    m_votesReceived = {m_id};
+    m_votes = 1;
     resetElectionTimer(now);
 
     for (int peer : m_peers) {
@@ -124,31 +126,26 @@ void RaftNode::becomeCandidate(SimTime now)
                          .lastLogTerm = lastLogTerm()});
     }
 
-    if (hasMajority(m_votesReceived.size()))
+    if (hasMajority(m_votes))
         becomeLeader(now);
 }
 
-void RaftNode::becomeLeader(SimTime now)
+void RaftNode::becomeLeader(int now)
 {
     m_role = Role::Leader;
-    m_leaderId = m_id;
-    m_votesReceived.clear();
-    m_nextIndex.clear();
-    m_matchIndex.clear();
-    for (int peer : m_peers) {
-        m_nextIndex[peer] = lastLogIndex() + 1;
-        m_matchIndex[peer] = 0;
-    }
+    m_votes = 0;
+    m_nextIndex.assign(clusterSize(), lastLogIndex() + 1);
+    m_matchIndex.assign(clusterSize(), 0);
     m_log.push_back(LogEntry{m_currentTerm, QStringLiteral("no-op")});
     m_persistentDirty = true;
     advanceCommitIndex();
     broadcastAppendEntries(now);
 }
 
-void RaftNode::handleRequestVote(const RaftMessage &msg, SimTime now)
+void RaftNode::handleRequestVote(const RaftMessage &msg, int now)
 {
     bool granted = false;
-    if (msg.term == m_currentTerm && (!m_votedFor || *m_votedFor == msg.from)
+    if (msg.term == m_currentTerm && (m_votedFor == -1 || m_votedFor == msg.from)
         && isLogUpToDate(msg.lastLogIndex, msg.lastLogTerm)) {
         m_votedFor = msg.from;
         m_persistentDirty = true;
@@ -163,19 +160,19 @@ void RaftNode::handleRequestVote(const RaftMessage &msg, SimTime now)
                      .voteGranted = granted});
 }
 
-void RaftNode::handleRequestVoteReply(const RaftMessage &msg, SimTime now)
+void RaftNode::handleRequestVoteReply(const RaftMessage &msg, int now)
 {
     if (m_role != Role::Candidate || msg.term != m_currentTerm)
         return;
 
     if (msg.voteGranted)
-        m_votesReceived.insert(msg.from);
+        ++m_votes;
 
-    if (hasMajority(m_votesReceived.size()))
+    if (hasMajority(m_votes))
         becomeLeader(now);
 }
 
-void RaftNode::handleAppendEntries(const RaftMessage &msg, SimTime now)
+void RaftNode::handleAppendEntries(const RaftMessage &msg, int now)
 {
     if (msg.term < m_currentTerm) {
         send(RaftMessage{.type = RaftMessage::Type::AppendEntriesReply,
@@ -188,7 +185,6 @@ void RaftNode::handleAppendEntries(const RaftMessage &msg, SimTime now)
 
     if (m_role != Role::Follower)
         becomeFollower(msg.term, now);
-    m_leaderId = msg.from;
     resetElectionTimer(now);
 
     if (msg.prevLogIndex > lastLogIndex() || termAt(msg.prevLogIndex) != msg.prevLogTerm) {
@@ -226,7 +222,7 @@ void RaftNode::handleAppendEntries(const RaftMessage &msg, SimTime now)
                      .matchIndex = lastNewIndex});
 }
 
-void RaftNode::handleAppendEntriesReply(const RaftMessage &msg, SimTime)
+void RaftNode::handleAppendEntriesReply(const RaftMessage &msg)
 {
     if (m_role != Role::Leader || msg.term != m_currentTerm)
         return;
@@ -242,7 +238,7 @@ void RaftNode::handleAppendEntriesReply(const RaftMessage &msg, SimTime)
     sendAppendEntries(msg.from);
 }
 
-void RaftNode::broadcastAppendEntries(SimTime now)
+void RaftNode::broadcastAppendEntries(int now)
 {
     for (int peer : m_peers)
         sendAppendEntries(peer);
@@ -268,9 +264,9 @@ void RaftNode::advanceCommitIndex()
         if (termAt(index) != m_currentTerm)
             break;
 
-        std::size_t replicas = 1;
-        for (const auto &[peer, match] : m_matchIndex) {
-            if (match >= index)
+        int replicas = 1;
+        for (int peer : m_peers) {
+            if (m_matchIndex[peer] >= index)
                 ++replicas;
         }
         if (hasMajority(replicas)) {
@@ -280,21 +276,19 @@ void RaftNode::advanceCommitIndex()
     }
 }
 
-void RaftNode::resetElectionTimer(SimTime now)
+void RaftNode::resetElectionTimer(int now)
 {
-    std::uniform_int_distribution<int> timeout(m_config.electionTimeoutMin,
-                                               m_config.electionTimeoutMax);
-    m_electionDeadline = now + timeout(m_rng);
+    m_electionDeadline = now + m_rng.bounded(m_config.electionTimeoutMin, m_config.electionTimeoutMax + 1);
 }
 
-void RaftNode::send(RaftMessage msg)
+void RaftNode::send(const RaftMessage &msg)
 {
-    m_outbox.push_back(std::move(msg));
+    m_outbox.push_back(msg);
 }
 
-bool RaftNode::hasMajority(std::size_t count) const
+bool RaftNode::hasMajority(int count) const
 {
-    return static_cast<int>(count) * 2 > clusterSize();
+    return count * 2 > clusterSize();
 }
 
 bool RaftNode::isLogUpToDate(int otherLastIndex, int otherLastTerm) const

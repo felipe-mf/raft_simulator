@@ -3,14 +3,9 @@
 
 #include "core/logentry.h"
 #include "core/raftmessage.h"
-#include "core/simtime.h"
 
-#include <cstddef>
-#include <cstdint>
-#include <map>
-#include <optional>
-#include <random>
-#include <set>
+#include <QRandomGenerator>
+
 #include <vector>
 
 enum class Role { Follower, Candidate, Leader };
@@ -23,20 +18,20 @@ struct RaftConfig {
 
 struct PersistentState {
     int currentTerm = 0;
-    std::optional<int> votedFor;
+    int votedFor = -1;
     std::vector<LogEntry> log;
 };
 
 class RaftNode
 {
 public:
-    RaftNode(int id, std::vector<int> peers, RaftConfig config, std::uint32_t seed);
+    RaftNode(int id, const std::vector<int> &peers, RaftConfig config, int seed);
 
-    void start(SimTime now);
-    void tick(SimTime now);
-    void receive(const RaftMessage &msg, SimTime now);
+    void start(int now);
+    void tick(int now);
+    void receive(const RaftMessage &msg, int now);
     std::vector<RaftMessage> takeOutbox();
-    bool clientRequest(const QString &command, SimTime now);
+    bool clientRequest(const QString &command, int now);
 
     PersistentState persistentState() const;
     void restore(const PersistentState &state);
@@ -46,30 +41,29 @@ public:
     int id() const { return m_id; }
     Role role() const { return m_role; }
     int currentTerm() const { return m_currentTerm; }
-    std::optional<int> votedFor() const { return m_votedFor; }
-    std::optional<int> leaderId() const { return m_leaderId; }
-    SimTime electionDeadline() const { return m_electionDeadline; }
+    int votedFor() const { return m_votedFor; }
+    int electionDeadline() const { return m_electionDeadline; }
     const std::vector<LogEntry> &log() const { return m_log; }
     int commitIndex() const { return m_commitIndex; }
     int clusterSize() const { return static_cast<int>(m_peers.size()) + 1; }
 
 private:
-    void becomeFollower(int term, SimTime now);
-    void becomeCandidate(SimTime now);
-    void becomeLeader(SimTime now);
+    void becomeFollower(int term, int now);
+    void becomeCandidate(int now);
+    void becomeLeader(int now);
 
-    void handleRequestVote(const RaftMessage &msg, SimTime now);
-    void handleRequestVoteReply(const RaftMessage &msg, SimTime now);
-    void handleAppendEntries(const RaftMessage &msg, SimTime now);
-    void handleAppendEntriesReply(const RaftMessage &msg, SimTime now);
+    void handleRequestVote(const RaftMessage &msg, int now);
+    void handleRequestVoteReply(const RaftMessage &msg, int now);
+    void handleAppendEntries(const RaftMessage &msg, int now);
+    void handleAppendEntriesReply(const RaftMessage &msg);
 
-    void broadcastAppendEntries(SimTime now);
+    void broadcastAppendEntries(int now);
     void sendAppendEntries(int peer);
     void advanceCommitIndex();
-    void resetElectionTimer(SimTime now);
-    void send(RaftMessage msg);
+    void resetElectionTimer(int now);
+    void send(const RaftMessage &msg);
 
-    bool hasMajority(std::size_t count) const;
+    bool hasMajority(int count) const;
     bool isLogUpToDate(int otherLastIndex, int otherLastTerm) const;
     int lastLogIndex() const;
     int lastLogTerm() const;
@@ -80,20 +74,19 @@ private:
     RaftConfig m_config;
 
     int m_currentTerm = 0;
-    std::optional<int> m_votedFor;
+    int m_votedFor = -1;
     std::vector<LogEntry> m_log;
     bool m_persistentDirty = false;
 
     int m_commitIndex = 0;
     int m_discardedEntries = 0;
     Role m_role = Role::Follower;
-    std::optional<int> m_leaderId;
-    std::set<int> m_votesReceived;
-    SimTime m_electionDeadline = 0;
-    SimTime m_nextHeartbeat = 0;
-    std::map<int, int> m_nextIndex;
-    std::map<int, int> m_matchIndex;
-    std::mt19937 m_rng;
+    int m_votes = 0;
+    int m_electionDeadline = 0;
+    int m_nextHeartbeat = 0;
+    std::vector<int> m_nextIndex;
+    std::vector<int> m_matchIndex;
+    QRandomGenerator m_rng;
     std::vector<RaftMessage> m_outbox;
 };
 

@@ -3,10 +3,7 @@
 
 #include "core/raftnode.h"
 
-#include <QJsonObject>
 #include <QString>
-
-#include <optional>
 
 class NodeStorage
 {
@@ -17,11 +14,8 @@ public:
 
     QString filePath(int id) const;
     bool save(int id, const PersistentState &state) const;
-    std::optional<PersistentState> load(int id) const;
+    bool load(int id, PersistentState &state) const;
     void clear() const;
-
-    static QJsonObject toJson(const PersistentState &state);
-    static std::optional<PersistentState> fromJson(const QJsonObject &json);
 
 private:
     QString m_directory;

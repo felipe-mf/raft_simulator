@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 
 void NodeStorage::setDirectory(const QString &directory)
@@ -23,26 +24,46 @@ bool NodeStorage::save(int id, const PersistentState &state) const
     if (!isEnabled())
         return false;
 
+    QJsonArray log;
+    for (const LogEntry &entry : state.log)
+        log.append(QJsonObject{{QStringLiteral("term"), entry.term},
+                               {QStringLiteral("command"), entry.command}});
+
+    const QJsonObject json{
+        {QStringLiteral("currentTerm"), state.currentTerm},
+        {QStringLiteral("votedFor"), state.votedFor},
+        {QStringLiteral("log"), log},
+    };
+
     QSaveFile file(filePath(id));
     if (!file.open(QIODevice::WriteOnly))
         return false;
-    file.write(QJsonDocument(toJson(state)).toJson(QJsonDocument::Indented));
+    file.write(QJsonDocument(json).toJson(QJsonDocument::Indented));
     return file.commit();
 }
 
-std::optional<PersistentState> NodeStorage::load(int id) const
+bool NodeStorage::load(int id, PersistentState &state) const
 {
     if (!isEnabled())
-        return std::nullopt;
+        return false;
 
     QFile file(filePath(id));
     if (!file.open(QIODevice::ReadOnly))
-        return std::nullopt;
+        return false;
 
-    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
-    if (!document.isObject())
-        return std::nullopt;
-    return fromJson(document.object());
+    const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+    if (!json.contains(QStringLiteral("currentTerm")) || !json.value(QStringLiteral("log")).isArray())
+        return false;
+
+    state.currentTerm = json.value(QStringLiteral("currentTerm")).toInt();
+    state.votedFor = json.value(QStringLiteral("votedFor")).toInt(-1);
+    state.log.clear();
+    for (const QJsonValue &value : json.value(QStringLiteral("log")).toArray()) {
+        const QJsonObject entry = value.toObject();
+        state.log.push_back(LogEntry{entry.value(QStringLiteral("term")).toInt(),
+                                     entry.value(QStringLiteral("command")).toString()});
+    }
+    return true;
 }
 
 void NodeStorage::clear() const
@@ -54,38 +75,4 @@ void NodeStorage::clear() const
     const QStringList files = dir.entryList({QStringLiteral("node_*.json")}, QDir::Files);
     for (const QString &name : files)
         dir.remove(name);
-}
-
-QJsonObject NodeStorage::toJson(const PersistentState &state)
-{
-    QJsonArray log;
-    for (const LogEntry &entry : state.log)
-        log.append(QJsonObject{{QStringLiteral("term"), entry.term},
-                               {QStringLiteral("command"), entry.command}});
-
-    return QJsonObject{
-        {QStringLiteral("currentTerm"), state.currentTerm},
-        {QStringLiteral("votedFor"), state.votedFor ? QJsonValue(*state.votedFor) : QJsonValue()},
-        {QStringLiteral("log"), log},
-    };
-}
-
-std::optional<PersistentState> NodeStorage::fromJson(const QJsonObject &json)
-{
-    if (!json.contains(QStringLiteral("currentTerm")) || !json.value(QStringLiteral("log")).isArray())
-        return std::nullopt;
-
-    PersistentState state;
-    state.currentTerm = json.value(QStringLiteral("currentTerm")).toInt();
-
-    const QJsonValue votedFor = json.value(QStringLiteral("votedFor"));
-    if (votedFor.isDouble())
-        state.votedFor = votedFor.toInt();
-
-    for (const QJsonValue &value : json.value(QStringLiteral("log")).toArray()) {
-        const QJsonObject entry = value.toObject();
-        state.log.push_back(LogEntry{entry.value(QStringLiteral("term")).toInt(),
-                                     entry.value(QStringLiteral("command")).toString()});
-    }
-    return state;
 }
